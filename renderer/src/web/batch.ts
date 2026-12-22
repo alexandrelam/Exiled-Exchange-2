@@ -40,6 +40,8 @@ export function highlights(item: ParsedItem) {
 }
 
 export type Snapshot = {
+  pair?: { currency: string; rate: number };
+  units?: { name: string; value: number }[];
   primaryValue: number;
   cachedAt: number;
   league: string;
@@ -54,6 +56,54 @@ export type Row = {
   snapshotHit: boolean;
   copies: number;
 };
+
+const currencyNames = new Map(
+  Object.entries({
+    transmute: "Orb of Transmutation",
+    regal: "Regal Orb",
+    exalted: "Exalted Orb",
+    chaos: "Chaos Orb",
+    divine: "Divine Orb",
+    div: "Divine Orb",
+    alch: "Orb of Alchemy",
+    aug: "Orb of Augmentation",
+    vaal: "Vaal Orb",
+  }),
+);
+
+export function currencyAmount(amount: number, currency: string) {
+  const value = Number(amount.toPrecision(4));
+  const name = currencyNames.get(currency) ?? currency;
+  return value + " " + (value === 1 ? name : name.replace(/\bOrb\b/, "Orbs"));
+}
+
+export function snapshotAmount(price: Snapshot, count: number) {
+  const pair = price.pair;
+  // maxVolumeRate is the number of items bought for one currency unit.
+  const quoted =
+    pair && pair.currency && Number.isFinite(pair.rate) && pair.rate > 0
+      ? {
+          amount: count / pair.rate,
+          name: currencyNames.get(pair.currency) ?? pair.currency,
+        }
+      : undefined;
+  if (quoted && quoted.amount >= 1)
+    return currencyAmount(quoted.amount, quoted.name);
+  const total = price.primaryValue * count;
+  const units = price.units ?? [];
+  const unit = units.find((u) => u.value <= total) ?? units[units.length - 1];
+  if (!unit)
+    return quoted
+      ? currencyAmount(quoted.amount, quoted.name)
+      : currencyAmount(total, "divine");
+  const equivalent = currencyAmount(total / unit.value, unit.name);
+  return quoted && quoted.name !== unit.name
+    ? equivalent +
+        " equivalent (" +
+        currencyAmount(quoted.amount, quoted.name) +
+        ")"
+    : equivalent;
+}
 
 export function collect(
   rows: Row[],
@@ -77,7 +127,7 @@ export function collect(
     price.cachedAt
   ) {
     snapshotHit = true;
-    const value = Number((price.primaryValue * count).toPrecision(4));
+    const value = snapshotAmount(price, count);
     const scope =
       item.rarity === "Rare" || item.rarity === "Magic"
         ? "Base only · low confidence"
@@ -87,7 +137,7 @@ export function collect(
     estimate =
       "≈ " +
       value +
-      " div · " +
+      " · " +
       scope +
       " · poe.ninja cached " +
       new Date(price.cachedAt).toLocaleString();

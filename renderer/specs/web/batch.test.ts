@@ -15,7 +15,7 @@ import {
   filtersForItem,
   editFilters,
 } from "@/web/price-check/batch-review";
-import { highlights } from "@/web/batch";
+import { highlights, snapshotAmount } from "@/web/batch";
 import { ItemCategory } from "@/parser";
 
 import { summarize } from "@/web/price-check/batch-live";
@@ -90,7 +90,7 @@ it("copies once per selection, toggles repeats and only prices on Check batch", 
     batch.live.value = false;
     await batch.check();
     expect(batch.selecting.value).toBe(false);
-    expect(batch.rows.value[1].estimate).toContain("2 div · Base only");
+    expect(batch.rows.value[1].estimate).toContain("2 Divine Orbs · Base only");
     expect(batch.rows.value[1].stats.join()).toContain("Physical DPS");
     expect(batch.rows.value[0].estimate).toContain("Unpriced");
     expect(proxy).not.toHaveBeenCalled();
@@ -256,8 +256,8 @@ it("checks misses only and shares the same live search across identical filters"
   expect(fetchListings).toHaveBeenCalledTimes(1);
   expect(fetchListings.mock.calls[0][1]).toHaveLength(10);
   expect(batch.rows.value[2].snapshotHit).toBe(true);
-  expect(batch.rows.value[0].estimate).toContain("3 exalted");
-  expect(batch.rows.value[1].estimate).toContain("3 exalted");
+  expect(batch.rows.value[0].estimate).toContain("3 Exalted Orbs");
+  expect(batch.rows.value[1].estimate).toContain("3 Exalted Orbs");
 });
 
 it("stops a pending run before fetching listings", async () => {
@@ -311,7 +311,51 @@ it("uses per-unit prices for bulk offers", async () => {
   await batch.check();
   expect(bulk).toHaveBeenCalledTimes(1);
   expect(search).not.toHaveBeenCalled();
-  expect(batch.rows.value[0].estimate).toContain("2.5 exalted");
+  expect(batch.rows.value[0].estimate).toContain("2.5 Exalted Orbs");
+});
+
+it("keeps live listing denominations even for inexpensive orbs", () => {
+  expect(
+    summarize(
+      ["transmute", "regal", "divine"].map((currency, i) => ({
+        seller: currency,
+        amount: i + 1,
+        currency,
+      })),
+    ),
+  ).toBe(
+    "Live asks (each) · 1 Orb of Transmutation / 2 Regal Orbs / 3 Divine Orbs",
+  );
+});
+
+it("uses the exchange pair and scales cheaper equivalents by stack size", () => {
+  const price = {
+    league: "Standard",
+    cachedAt: 1,
+    cx: true,
+    primaryValue: 0.002,
+    pair: { currency: "chaos", rate: 10 },
+    units: [
+      { name: "Regal Orb", value: 0.004 },
+      { name: "Orb of Transmutation", value: 0.001 },
+    ],
+  };
+  expect(snapshotAmount(price, 1)).toBe(
+    "2 Orbs of Transmutation equivalent (0.1 Chaos Orbs)",
+  );
+  expect(snapshotAmount(price, 3)).toBe(
+    "1.5 Regal Orbs equivalent (0.3 Chaos Orbs)",
+  );
+  expect(snapshotAmount(price, 20)).toBe("2 Chaos Orbs");
+  expect(snapshotAmount({ ...price, pair: undefined }, 3)).toBe(
+    "1.5 Regal Orbs",
+  );
+  expect(
+    snapshotAmount(
+      { ...price, pair: { currency: "chaos", rate: 0 }, units: [] },
+      1,
+    ),
+  ).toBe("0.002 Divine Orbs");
 });
 
 it("omits duplicate sellers and invalid prices", () => {
@@ -323,7 +367,7 @@ it("omits duplicate sellers and invalid prices", () => {
         seller: i < 2 ? "same" : String(i),
       })),
     ),
-  ).toBe("Live asks (each) · 1 exalted / 4 exalted");
+  ).toBe("Live asks (each) · 1 Exalted Orb / 4 Exalted Orbs");
 });
 
 it("shows only present armour defences and relevant rolls", () => {

@@ -151,6 +151,7 @@ export const usePoeninja = createGlobalState(() => {
   let PRICES_DB: PriceDatabase = [];
   let lastUpdateTime = 0;
   let snapshotLeague: string | undefined;
+  let batchUnits: { name: string; value: number }[] = [];
   let downloadController: AbortController | undefined;
   let lastInterestTime = 0;
 
@@ -210,6 +211,20 @@ export const usePoeninja = createGlobalState(() => {
       if (league.id !== leagues.selected.value?.id) return;
       PRICES_DB = splitJsonBlob(jsonBlob, ninjaSchema);
       snapshotLeague = league.id;
+      // Use prices from this same league snapshot, never a later live lookup.
+      batchUnits = [
+        "Orb of Transmutation",
+        "Regal Orb",
+        "Exalted Orb",
+        "Chaos Orb",
+        "Divine Orb",
+      ]
+        .map((name) => ({
+          name,
+          value: findPriceByQuery({ ns: "ITEM", name })?.primaryValue ?? 0,
+        }))
+        .filter((unit) => Number.isFinite(unit.value) && unit.value > 0)
+        .sort((a, b) => b.value - a.value);
 
       // TODO: update to search for requested currency instead of divine
       const divineRates = ninjaXchg.rates;
@@ -465,6 +480,14 @@ export const usePoeninja = createGlobalState(() => {
       if (match)
         return {
           primaryValue: match.primaryValue,
+          units: batchUnits.filter((unit) => unit.name !== query.name),
+          pair:
+            "maxVolumeRate" in match
+              ? {
+                  currency: match.maxVolumeCurrency,
+                  rate: match.maxVolumeRate,
+                }
+              : undefined,
           cx: match.cx,
           cachedAt: lastUpdateTime,
           league: league.id,

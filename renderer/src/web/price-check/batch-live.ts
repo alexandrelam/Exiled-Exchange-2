@@ -1,4 +1,5 @@
 import type { ParsedItem } from "@/parser";
+import { currencyAmount } from "../batch";
 import { AppConfig } from "../Config";
 import type { PriceCheckWidget } from "../overlay/interfaces";
 import { fillBatchMaximums, filtersForItem } from "./batch-review";
@@ -30,7 +31,7 @@ export function summarize(offers: Offer[]) {
     )
       continue;
     sellers.add(seller);
-    sample.push(Number(amount.toPrecision(4)) + " " + currency);
+    sample.push(currencyAmount(amount, currency));
     if (sample.length === 3) break;
   }
   return sample.length
