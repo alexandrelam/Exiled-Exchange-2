@@ -1,5 +1,5 @@
 import path from "path";
-import { BrowserWindow, dialog, shell, Menu } from "electron";
+import { BrowserWindow, dialog, shell, Menu, screen, ipcMain } from "electron";
 import {
   OverlayController,
   OVERLAY_WINDOW_OPTS,
@@ -49,6 +49,7 @@ export class OverlayWindow {
         allowRunningInsecureContent: false,
         webviewTag: true,
         spellcheck: false,
+        preload: path.join(__dirname, "batch-preload.js"),
       },
     });
 
@@ -71,6 +72,57 @@ export class OverlayWindow {
     this.window.webContents.setWindowOpenHandler((details) => {
       shell.openExternal(details.url);
       return { action: "deny" };
+    });
+  }
+
+  private readingBatch = false;
+
+  onBatchClick(copy: () => Promise<string>) {
+    ipcMain.handle("batch:copy", async (event, point: Electron.Point) => {
+      const win = this.window;
+      if (
+        !win ||
+        event.sender !== win.webContents ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        !win.isFocused() ||
+        !this.isInteractable ||
+        this.readingBatch
+      )
+        return "";
+      this.readingBatch = true;
+      // The game needs keyboard focus to produce item text. Continue intercepting
+      // mouse input until the overlay regains focus, including rapid double clicks.
+      const capture = () => win.setIgnoreMouseEvents(false);
+      OverlayController.events.on("focus", capture);
+      try {
+        OverlayController.focusTarget();
+        capture();
+        for (let i = 0; i < 15 && !OverlayController.targetHasFocus; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 16));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        const cursor = screen.getCursorScreenPoint();
+        if (
+          !OverlayController.targetHasFocus ||
+          !this.poeWindow.isActive ||
+          Math.hypot(cursor.x - point.x, cursor.y - point.y) > 8
+        )
+          return "";
+        return await copy();
+      } catch {
+        return "";
+      } finally {
+        OverlayController.events.off("focus", capture);
+        this.readingBatch = false;
+        if (OverlayController.targetHasFocus && this.isInteractable) {
+          OverlayController.activateOverlay();
+          this.poeWindow.isActive = false;
+        } else if (!win.isFocused()) {
+          this.isInteractable = false;
+          win.setIgnoreMouseEvents(true);
+          this.handlePoeWindowActiveChange(this.poeWindow.isActive);
+        }
+      }
     });
   }
 
@@ -190,6 +242,7 @@ export class OverlayWindow {
   };
 
   private handlePoeWindowActiveChange = (isActive: boolean) => {
+    if (this.readingBatch) return;
     if (isActive && this.isInteractable) {
       this.isInteractable = false;
     }

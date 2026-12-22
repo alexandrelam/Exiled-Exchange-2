@@ -24,6 +24,14 @@ const electronRunner = (() => {
   }
 })()
 
+await esbuild.build({
+  entryPoints: ['src/windowing/batch-preload.ts'],
+  bundle: true,
+  platform: 'node',
+  external: ['electron'],
+  outfile: 'dist/batch-preload.js'
+})
+
 const visionBuild = await esbuild.build({
   entryPoints: ['src/vision/link-worker.ts'],
   bundle: true,

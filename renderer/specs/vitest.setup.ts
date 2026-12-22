@@ -124,7 +124,6 @@ vi.mock("@/web/background/IPC", () => ({
 export const defaultConfigMock = (overrides: Partial<Config> = {}) => {
   const defaultConfig: Config = {
     configVersion: 99999999,
-    batchKey: "Ctrl + S",
     overlayKey: "default",
     overlayBackground: "",
     overlayBackgroundClose: false,

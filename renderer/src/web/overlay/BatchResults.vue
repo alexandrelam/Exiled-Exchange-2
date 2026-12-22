@@ -1,46 +1,128 @@
 <template>
-  <section
-    v-if="active && (rows.length || error)"
-    class="widget-default-style absolute bottom-4 right-4 rounded border border-gray-600 bg-gray-900 p-3 text-gray-200 shadow-xl"
-    style="z-index: 997; width: min(29rem, 95vw)"
-    aria-label="Batch prices"
-  >
-    <div class="flex items-center justify-between">
-      <button
-        type="button"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        {{ expanded ? "Hide" : "Show" }} Batch prices ({{ rows.length }})
-      </button>
-      <button type="button" class="rounded bg-gray-700 px-2" @click="clear">
-        Clear batch
-      </button>
-    </div>
-    <template v-if="expanded">
-      <p class="my-2 text-sm text-gray-400">
-        Cached estimates exclude individual rolls. Identical copies are grouped.
-        Use manual price check for live listings.
-      </p>
-      <p v-if="error" role="alert" class="text-yellow-400">{{ error }}</p>
-      <ol class="overflow-y-auto" style="max-height: 48vh" tabindex="0">
-        <li
-          v-for="row in rows"
-          :key="row.key"
-          class="border-t border-gray-700 py-2"
+  <template v-if="active && available">
+    <div
+      v-if="selecting"
+      data-batch-select
+      class="absolute inset-0 cursor-crosshair"
+      style="z-index: 996; background: rgba(0, 0, 0, 0.01)"
+      @click.stop="pick"
+      @contextmenu.prevent
+    />
+    <section
+      class="widget-default-style absolute rounded border border-gray-600 bg-gray-900 p-3 text-gray-200 shadow-xl"
+      style="
+        z-index: 997;
+        top: 4%;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: 90vw;
+      "
+      :style="{ width: selecting || expanded ? '24rem' : 'auto' }"
+      aria-label="Batch prices"
+      @click.stop
+    >
+      <div class="flex items-center justify-between gap-2">
+        <button
+          v-if="!selecting"
+          type="button"
+          class="rounded bg-blue-700 px-3 py-1"
+          @click="
+            selecting = true;
+            expanded = false;
+          "
         >
-          <strong>{{ row.name }}</strong>
-          <span v-if="row.copies > 1"> · {{ row.copies }} scans</span>
-          <div class="text-yellow-400">{{ row.estimate }}</div>
-          <div class="text-sm text-gray-300">{{ row.stats.join(" · ") }}</div>
-        </li>
-      </ol>
-    </template>
-  </section>
+          Select items
+        </button>
+        <strong aria-live="polite">{{ selected.length }} selected</strong>
+        <button
+          v-if="selecting || selected.length"
+          class="rounded bg-blue-700 px-2 py-1 disabled:opacity-50"
+          :disabled="busy || !selected.length"
+          @click="check"
+        >
+          Check batch
+        </button>
+        <button
+          v-if="selecting || expanded"
+          aria-label="Close batch panel"
+          :disabled="busy"
+          @click="
+            selecting = false;
+            expanded = false;
+          "
+        >
+          Close
+        </button>
+      </div>
+      <template v-if="selecting || expanded">
+        <p v-if="selecting" class="my-2 text-sm text-gray-300">
+          Click an inventory item and keep the pointer still until it appears.
+          Click again to remove. Identical item text counts once.
+        </p>
+        <p v-else class="my-2 text-sm text-gray-300">
+          Cached prices exclude individual rolls. Use manual price check for
+          live listings.
+        </p>
+        <p v-if="busy" role="status">Reading item…</p>
+        <p v-if="error" role="alert" class="text-yellow-400">{{ error }}</p>
+        <ol v-if="selecting" class="overflow-y-auto" style="max-height: 28vh">
+          <li
+            v-for="item in [...selected].reverse()"
+            :key="item.rawText"
+            class="flex justify-between border-t border-gray-700 py-1"
+          >
+            {{ item.info.name }}
+            <button
+              :disabled="busy"
+              @click="
+                selected = selected.filter((i) => i !== item);
+                rows = [];
+              "
+            >
+              Remove
+            </button>
+          </li>
+        </ol>
+        <ol
+          v-else
+          class="overflow-y-auto"
+          style="max-height: 48vh"
+          tabindex="0"
+        >
+          <li
+            v-for="row in rows"
+            :key="row.key"
+            class="border-t border-gray-700 py-2"
+          >
+            <strong>{{ row.name }}</strong>
+            <div class="text-yellow-400">{{ row.estimate }}</div>
+            <div class="text-sm text-gray-300">{{ row.stats.join(" · ") }}</div>
+          </li>
+        </ol>
+        <button
+          v-if="selected.length"
+          class="mt-2 rounded bg-gray-700 px-2"
+          :disabled="busy"
+          @click="clear"
+        >
+          Clear batch
+        </button>
+      </template>
+    </section>
+  </template>
 </template>
 
 <script setup lang="ts">
+import { watch } from "vue";
 import { useBatch } from "./useBatch";
-defineProps<{ active: boolean }>();
-const { rows, error, expanded, clear } = useBatch();
+const props = defineProps<{ active: boolean }>();
+const available = Boolean(window.copyBatchItem);
+const { rows, selected, selecting, busy, error, expanded, clear, pick, check } =
+  useBatch();
+watch(
+  () => props.active,
+  (active) => {
+    if (!active) selecting.value = false;
+  },
+);
 </script>

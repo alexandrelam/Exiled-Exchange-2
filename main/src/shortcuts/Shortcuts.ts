@@ -57,6 +57,12 @@ export class Shortcuts {
   ) {
     this.areaTracker = new WidgetAreaTracker(server, overlay);
     this.clipboard = new HostClipboard(logger);
+    overlay.onBatchClick(async () => {
+      if (this.clipboard.isPolling) return "";
+      const result = this.clipboard.readItemText();
+      pressKeysToCopyItemText([], this.gameConfig.showModsKey);
+      return result;
+    });
 
     this.poeWindow.on("active-change", (isActive) => {
       process.nextTick(() => {

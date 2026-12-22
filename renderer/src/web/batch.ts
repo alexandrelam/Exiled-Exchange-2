@@ -1,15 +1,5 @@
-import type { ShortcutAction } from "@ipc/types";
 import type { ParsedItem } from "@/parser";
 import { WEAPON, ItemCategory } from "@/parser/meta";
-
-export function registerBatch(
-  actions: ShortcutAction[],
-  shortcut: string | null,
-) {
-  if (shortcut && !actions.some((a) => a.shortcut === shortcut)) {
-    actions.push({ shortcut, action: { type: "copy-item", target: "batch" } });
-  }
-}
 
 export function highlights(item: ParsedItem) {
   const stats: string[] = [];

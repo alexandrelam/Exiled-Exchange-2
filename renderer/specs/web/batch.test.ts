@@ -1,13 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { effectScope } from "vue";
+
 import { setupTests } from "@specs/vitest.setup";
 import { init } from "@/assets/data";
 import { RareItem, NormalItem } from "../Parser/items";
 import { Host } from "@/web/background/IPC";
 import { useBatch } from "@/web/overlay/useBatch";
-import { highlights, registerBatch } from "@/web/batch";
+import { highlights } from "@/web/batch";
 import { ItemCategory } from "@/parser";
-import type { ShortcutAction } from "@ipc/types";
 
 vi.unmock("@/web/background/IPC");
 const lookupSnapshot = vi.hoisted(() => vi.fn());
@@ -23,68 +22,50 @@ beforeEach(async () => {
   await init("en");
 });
 
-it("routes one copy action and preserves existing bindings on conflict", () => {
-  const actions: ShortcutAction[] = [
-    {
-      shortcut: "Ctrl + D",
-      action: { type: "copy-item", target: "price-check" },
-    },
-    { shortcut: "Shift + Space", action: { type: "toggle-overlay" } },
-  ];
-  for (const key of ["Ctrl + D", "Shift + Space", null, "Ctrl + S", "Ctrl + S"])
-    registerBatch(actions, key);
-  expect(actions.map((a) => a.shortcut)).toEqual([
-    "Ctrl + D",
-    "Shift + Space",
-    "Ctrl + S",
-  ]);
-  expect(actions[2].action).toEqual({ type: "copy-item", target: "batch" });
-});
-
-it("uses only the cache for IPC scans, groups repeats and clears", () => {
-  const scope = effectScope();
-  const batch = scope.run(useBatch)!;
+it("copies once per selection, toggles repeats and only prices on Check batch", async () => {
+  const batch = useBatch();
+  const copy = vi.fn().mockResolvedValue(RareItem.rawText);
+  vi.stubGlobal("window", { copyBatchItem: copy });
   const proxy = vi
     .spyOn(Host, "proxy")
     .mockRejectedValue(new Error("Unexpected network"));
   vi.mocked(fetch).mockClear();
-  const send = (clipboard: string, target = "batch") =>
-    Host.selfDispatch({
-      name: "MAIN->CLIENT::item-text",
-      payload: {
-        clipboard,
-        target,
-        position: { x: 0, y: 0 },
-        focusOverlay: false,
-      },
-    });
   try {
-    send(RareItem.rawText, "price-check");
-    expect(batch.rows.value).toHaveLength(0);
-    lookupSnapshot.mockReturnValue({
+    await batch.pick();
+    expect(copy).not.toHaveBeenCalled();
+    batch.selecting.value = true;
+    await Promise.all([batch.pick(), batch.pick()]);
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(batch.selected.value).toHaveLength(1);
+    await batch.pick();
+    expect(batch.selected.value).toHaveLength(0);
+    await batch.pick();
+    copy.mockResolvedValueOnce(NormalItem.rawText);
+    await batch.pick();
+    copy.mockResolvedValueOnce("");
+    await batch.pick();
+    expect(batch.error.value).toContain("No item copied");
+    expect(batch.selected.value).toHaveLength(2);
+    expect(lookupSnapshot).not.toHaveBeenCalled();
+    lookupSnapshot.mockReturnValueOnce({
       league: "Standard",
       primaryValue: 2,
       cachedAt: 1000,
       cx: false,
     });
-    send(RareItem.rawText);
-    send(RareItem.rawText);
-    expect(batch.rows.value[0]).toMatchObject({
-      copies: 2,
-      estimate: expect.stringContaining("2 div · Base only"),
-    });
-    expect(batch.rows.value[0].stats.join()).toContain("Physical DPS");
-    lookupSnapshot.mockReturnValue(undefined);
-    send(NormalItem.rawText);
-    expect(batch.rows.value).toHaveLength(2);
+    batch.check();
+    expect(batch.selecting.value).toBe(false);
+    expect(batch.rows.value[1].estimate).toContain("2 div · Base only");
+    expect(batch.rows.value[1].stats.join()).toContain("Physical DPS");
     expect(batch.rows.value[0].estimate).toContain("Unpriced");
     expect(proxy).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     batch.clear();
     expect(batch.rows.value).toHaveLength(0);
+    expect(batch.selected.value).toHaveLength(0);
   } finally {
     proxy.mockRestore();
-    scope.stop();
+    vi.unstubAllGlobals();
   }
 });
 
