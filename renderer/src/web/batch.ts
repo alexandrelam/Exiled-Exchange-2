@@ -46,6 +46,7 @@ export type Snapshot = {
   cx: boolean;
 };
 export type Row = {
+  item: ParsedItem;
   key: string;
   name: string;
   stats: string[];
@@ -89,6 +90,7 @@ export function collect(
       new Date(price.cachedAt).toLocaleString();
   }
   const row = {
+    item,
     key,
     name: name + " · " + league,
     stats: highlights(item),

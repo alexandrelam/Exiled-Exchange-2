@@ -61,8 +61,8 @@
           once.
         </p>
         <p v-else class="my-2 text-sm text-gray-300">
-          Cached prices exclude individual rolls. Use manual price check for
-          live listings.
+          Cached estimates exclude rolls. Edit filters for a separate live
+          search on one item.
         </p>
         <p v-if="busy" role="status">Reading item…</p>
         <p v-if="error" role="alert" class="text-yellow-400">{{ error }}</p>
@@ -86,7 +86,14 @@
             :key="item.rawText"
             class="flex justify-between border-t border-gray-700 py-1"
           >
-            {{ item.info.name }}
+            <button
+              type="button"
+              class="text-left text-blue-300 underline"
+              :disabled="busy"
+              @click="editFilters(item, $event)"
+            >
+              {{ item.info.name }} · Edit filters
+            </button>
             <button
               :disabled="busy"
               @click="
@@ -109,7 +116,13 @@
             :key="row.key"
             class="border-t border-gray-700 py-2"
           >
-            <strong>{{ row.name }}</strong>
+            <button
+              type="button"
+              class="text-left text-blue-300 underline"
+              @click="editFilters(row.item, $event)"
+            >
+              <strong>{{ row.name }}</strong> · Edit filters
+            </button>
             <div class="text-yellow-400">{{ row.estimate }}</div>
             <div class="text-sm text-gray-300">{{ row.stats.join(" · ") }}</div>
           </li>
@@ -129,6 +142,7 @@
 
 <script setup lang="ts">
 import { watch } from "vue";
+import { editFilters } from "../price-check/batch-review";
 import { useBatch } from "./useBatch";
 const props = defineProps<{ active: boolean }>();
 const available = Boolean(window.copyBatchItem);

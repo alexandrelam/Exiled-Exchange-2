@@ -85,7 +85,16 @@
             :item="item.value"
             @identify="handleIdentification($event)"
           />
+          <button
+            v-if="batchReview"
+            class="btn mx-4 mt-2"
+            @click="closePriceCheck"
+          >
+            Back to batch
+          </button>
           <checked-item
+            :key="reviewId"
+            :batch-review="batchReview"
             v-if="isLeagueSelected"
             :item="item.value"
             :advanced-check="advancedCheck"
@@ -257,10 +266,14 @@ export default defineComponent({
 
     const item = ref<null | Result<ParsedItem, ParseError>>(null);
     const advancedCheck = shallowRef(false);
+    const batchReview = shallowRef(false);
+    const reviewId = shallowRef(0);
     const checkPosition = shallowRef({ x: 1, y: 1 });
 
     MainProcess.onEvent("MAIN->CLIENT::item-text", (e) => {
-      if (e.target !== "price-check") return;
+      if (e.target !== "price-check" && e.target !== "batch-filters") return;
+      if (batchReview.value || e.target === "batch-filters") reviewId.value++;
+      batchReview.value = e.target === "batch-filters";
       performance.mark("price-check-event");
 
       if (Host.isElectron && !e.focusOverlay) {
@@ -299,7 +312,7 @@ export default defineComponent({
         item: e.item as ParsedItem,
       });
 
-      if (item.value.isOk()) {
+      if (item.value.isOk() && !batchReview.value) {
         queuePricesFetch();
       }
       performance.mark("price-check-event-end");
@@ -390,6 +403,12 @@ export default defineComponent({
     });
 
     function closePriceCheck() {
+      if (batchReview.value) {
+        closeBrowser();
+        wm.hide(props.config.wmId);
+        item.value = null;
+        return;
+      }
       if (AppConfig().overlayAlwaysClose) {
         Host.sendEvent({
           name: "OVERLAY->MAIN::focus-game",
@@ -442,6 +461,8 @@ export default defineComponent({
       checkPosition,
       item,
       advancedCheck,
+      batchReview,
+      reviewId,
       handleIdentification,
       overlayKey,
       isLeagueSelected,

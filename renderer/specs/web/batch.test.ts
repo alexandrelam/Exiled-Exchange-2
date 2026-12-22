@@ -5,6 +5,15 @@ import { init } from "@/assets/data";
 import { RareItem, NormalItem } from "../Parser/items";
 import { Host } from "@/web/background/IPC";
 import { useBatch } from "@/web/overlay/useBatch";
+import { parseClipboard } from "@/parser";
+import { reactive } from "vue";
+import { createTestCreateOptions } from "@specs/helper";
+import { createPresets } from "@/web/price-check/filters/create-presets";
+import {
+  clearMaximums,
+  filtersForItem,
+  editFilters,
+} from "@/web/price-check/batch-review";
 import { highlights } from "@/web/batch";
 import { ItemCategory } from "@/parser";
 
@@ -84,6 +93,44 @@ it("reports native failures and supports explicit paste without sending another 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("opens only the requested item in manual review without sending a trade search", () => {
+  const item = parseClipboard(RareItem.rawText)._unsafeUnwrap();
+  const receive = vi.fn();
+  const listener = Host.onEvent("MAIN->CLIENT::item-text", receive);
+  vi.mocked(fetch).mockClear();
+  try {
+    editFilters(item, { screenX: 10, screenY: 20 });
+    expect(receive).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: "batch-filters",
+        item,
+        focusOverlay: true,
+      }),
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    listener.abort();
+  }
+});
+
+it("retains minimums and keeps separate filter drafts for each item and league", () => {
+  const item = parseClipboard(RareItem.rawText)._unsafeUnwrap();
+  const create = () => createPresets(item, createTestCreateOptions());
+  const draft = filtersForItem(item, "Standard", create);
+  const stats = draft.presets[0].stats;
+  const stat = stats.find((s) => s.roll)!;
+  stat.disabled = false;
+  stat.roll!.min = 17;
+  stat.roll!.max = 29;
+  clearMaximums(stats);
+  expect(stat.roll!.min).toBe(17);
+  expect(stat.roll!.max).toBe("");
+  expect(stat.disabled).toBe(false);
+  expect(filtersForItem(reactive(item), "Standard", create)).toBe(draft);
+  expect(filtersForItem({ ...item }, "Standard", create)).not.toBe(draft);
+  expect(filtersForItem(item, "Other", create)).not.toBe(draft);
 });
 
 it("shows only present armour defences and relevant rolls", () => {

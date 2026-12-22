@@ -4,6 +4,12 @@
     <!-- <price-prediction v-if="showPredictedPrice" class="mb-4" :item="item" /> -->
     <!-- <price-trend v-else :item="item" :filters="itemFilters" /> -->
     <price-trend :item="item" :filters="itemFilters" />
+    <div v-if="batchReview" class="mb-2 text-sm text-gray-300">
+      <button type="button" class="btn mr-2" @click="clearMaximums(itemStats)">
+        Clear stat maximums
+      </button>
+      Keeps minimums. Search uses live listings for this item only.
+    </div>
     <filters-block
       ref="filtersComponent"
       :filters="itemFilters"
@@ -29,7 +35,7 @@
     <div v-if="!doSearch" class="flex items-center justify-between">
       <div class="flex w-40" @mouseenter="handleSearchMouseenter">
         <button class="btn" @click="doSearch = true" style="min-width: 5rem">
-          {{ t("Search") }}
+          {{ batchReview ? "Search live" : t("Search") }}
         </button>
       </div>
       <div class="flex flex-row gap-1">
@@ -85,6 +91,7 @@ import TradeLinks from "./trade/TradeLinks.vue";
 import { apiToSatisfySearch, getTradeEndpoint } from "./trade/common";
 import PriceTrend from "./trends/PriceTrend.vue";
 import FiltersBlock from "./filters/FiltersBlock.vue";
+import { clearMaximums, filtersForItem } from "./batch-review";
 import { createPresets } from "./filters/create-presets";
 import PricePrediction from "./price-prediction/PricePrediction.vue";
 import StackValue from "./stack-value/StackValue.vue";
@@ -124,6 +131,7 @@ export default defineComponent({
       type: Object as PropType<ParsedItem>,
       required: true,
     },
+    batchReview: Boolean,
     advancedCheck: {
       type: Boolean,
       required: true,
@@ -161,26 +169,31 @@ export default defineComponent({
         const prevCurrency =
           presets.value != null ? itemFilters.value.trade.currency : null;
 
-        presets.value = createPresets(item, {
-          league: leagues.selectedId.value!,
-          collapseListings: widget.value.collapseListings,
-          activateStockFilter: widget.value.activateStockFilter,
-          searchStatRange: widget.value.searchStatRange,
-          useEn:
-            (AppConfig().language === "cmn-Hant" &&
-              AppConfig().realm === "pc-ggg") ||
-            AppConfig().preferredTradeSite === "www",
-          currency:
-            prevItem &&
-            item.info.namespace === prevItem.info.namespace &&
-            item.info.refName === prevItem.info.refName
-              ? prevCurrency
-              : widget.value.defaultCurrency,
-          listingType: widget.value.listingType,
-          defaultAllSelected: widget.value.defaultAllSelected,
-        });
+        const create = () =>
+          createPresets(item, {
+            league: leagues.selectedId.value!,
+            collapseListings: widget.value.collapseListings,
+            activateStockFilter: widget.value.activateStockFilter,
+            searchStatRange: widget.value.searchStatRange,
+            useEn:
+              (AppConfig().language === "cmn-Hant" &&
+                AppConfig().realm === "pc-ggg") ||
+              AppConfig().preferredTradeSite === "www",
+            currency:
+              prevItem &&
+              item.info.namespace === prevItem.info.namespace &&
+              item.info.refName === prevItem.info.refName
+                ? prevCurrency
+                : widget.value.defaultCurrency,
+            listingType: widget.value.listingType,
+            defaultAllSelected: widget.value.defaultAllSelected,
+          });
+        presets.value = props.batchReview
+          ? filtersForItem(item, leagues.selectedId.value!, create)
+          : create();
 
         if (
+          props.batchReview ||
           (!props.advancedCheck && !widget.value.smartInitialSearch) ||
           (props.advancedCheck && !widget.value.lockedInitialSearch)
         ) {
@@ -256,7 +269,7 @@ export default defineComponent({
         const cTrade = curr[1];
         const pTrade = prev[1];
 
-        if (cItem === pItem && cTrade !== pTrade) {
+        if (!props.batchReview && cItem === pItem && cTrade !== pTrade) {
           nextTick(() => {
             doSearch.value = true;
           });
@@ -274,6 +287,7 @@ export default defineComponent({
     });
 
     function handleSearchMouseenter(e: MouseEvent) {
+      if (props.batchReview) return;
       if (
         (filtersComponent.value.$el as HTMLElement).contains(
           e.relatedTarget as HTMLElement,
@@ -335,6 +349,7 @@ export default defineComponent({
 
     return {
       t,
+      clearMaximums,
       itemFilters,
       itemStats,
       doSearch,
