@@ -69,6 +69,23 @@ it("copies once per selection, toggles repeats and only prices on Check batch", 
   }
 });
 
+it("reports native failures and supports explicit paste without sending another copy", async () => {
+  const batch = useBatch();
+  batch.selecting.value = true;
+  const copy = vi.fn().mockResolvedValue({ error: "Pointer moved" });
+  vi.stubGlobal("window", { copyBatchItem: copy });
+  try {
+    await batch.pick();
+    expect(batch.error.value).toBe("Pointer moved");
+    await batch.pick(NormalItem.rawText);
+    expect(batch.error.value).toBe("");
+    expect(batch.selected.value).toHaveLength(1);
+    expect(copy).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("shows only present armour defences and relevant rolls", () => {
   const item = {
     ...NormalItem,

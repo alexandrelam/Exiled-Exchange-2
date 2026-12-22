@@ -80,39 +80,50 @@ export class OverlayWindow {
   onBatchClick(copy: () => Promise<string>) {
     ipcMain.handle("batch:copy", async (event, point: Electron.Point) => {
       const win = this.window;
+      const fail = (error: string) => {
+        this.logger.write("warn [Batch] " + error);
+        return { error };
+      };
       if (
         !win ||
         event.sender !== win.webContents ||
         event.senderFrame !== win.webContents.mainFrame ||
         !win.isFocused() ||
-        !this.isInteractable ||
-        this.readingBatch
+        !this.isInteractable
       )
-        return "";
+        return fail("Overlay lost focus. Reopen it and try again.");
+      if (this.readingBatch) return fail("Already reading another item.");
       this.readingBatch = true;
-      // The game needs keyboard focus to produce item text. Continue intercepting
-      // mouse input until the overlay regains focus, including rapid double clicks.
-      const capture = () => win.setIgnoreMouseEvents(false);
-      OverlayController.events.on("focus", capture);
       try {
+        // Leave the game in control of hover hit-testing until it processes
+        // Ctrl+C. Reclaim mouse input before waiting for clipboard polling.
         OverlayController.focusTarget();
-        capture();
-        for (let i = 0; i < 15 && !OverlayController.targetHasFocus; i++) {
+        for (let i = 0; i < 25 && !OverlayController.targetHasFocus; i++) {
           await new Promise((resolve) => setTimeout(resolve, 16));
         }
-        await new Promise((resolve) => setTimeout(resolve, 35));
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        if (!OverlayController.targetHasFocus || !this.poeWindow.isActive)
+          return fail(
+            "PoE2 did not regain focus. Close the overlay and try Ctrl+C in game.",
+          );
         const cursor = screen.getCursorScreenPoint();
-        if (
-          !OverlayController.targetHasFocus ||
-          !this.poeWindow.isActive ||
-          Math.hypot(cursor.x - point.x, cursor.y - point.y) > 8
-        )
-          return "";
-        return await copy();
+        if (Math.hypot(cursor.x - point.x, cursor.y - point.y) > 12)
+          return fail("Pointer moved. Hold still until the item appears.");
+        const pending = copy().catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        win.setIgnoreMouseEvents(false);
+        const text = await pending;
+        if (text === undefined)
+          return fail(
+            "PoE2 did not copy item text. Try the paste option below.",
+          );
+        if (!text)
+          return fail("Clipboard busy. Wait a moment and click again.");
+        this.logger.write("info [Batch] Item text received.");
+        return text;
       } catch {
-        return "";
+        return fail("Unable to focus PoE2 or read item text.");
       } finally {
-        OverlayController.events.off("focus", capture);
         this.readingBatch = false;
         if (OverlayController.targetHasFocus && this.isInteractable) {
           OverlayController.activateOverlay();

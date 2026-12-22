@@ -7,7 +7,7 @@ import { collect, type Row } from "../batch";
 
 declare global {
   interface Window {
-    copyBatchItem?: () => Promise<string>;
+    copyBatchItem?: () => Promise<string | { error: string }>;
   }
 }
 
@@ -27,15 +27,19 @@ export function useBatch() {
     error.value = "";
   }
 
-  async function pick() {
+  async function pick(pasted?: string) {
     if (busy.value || !selecting.value) return;
     busy.value = true;
     error.value = "";
     try {
-      const text = await window.copyBatchItem?.();
+      const text = pasted ?? (await window.copyBatchItem?.());
+      if (typeof text === "object") {
+        error.value = text.error;
+        return;
+      }
       if (!text) {
         error.value =
-          "No item copied. Click the item and hold the pointer still.";
+          "No item copied. Use a single click without holding any modifier keys.";
         return;
       }
       const result = parseClipboard(text);

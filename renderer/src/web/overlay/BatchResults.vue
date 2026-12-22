@@ -5,7 +5,7 @@
       data-batch-select
       class="absolute inset-0 cursor-crosshair"
       style="z-index: 996; background: rgba(0, 0, 0, 0.01)"
-      @click.stop="pick"
+      @click.stop="pick()"
       @contextmenu.prevent
     />
     <section
@@ -56,8 +56,9 @@
       </div>
       <template v-if="selecting || expanded">
         <p v-if="selecting" class="my-2 text-sm text-gray-300">
-          Click an inventory item and keep the pointer still until it appears.
-          Click again to remove. Identical item text counts once.
+          Single-click an inventory item. Wait for the result before moving or
+          clicking again. Click again to remove. Identical item text counts
+          once.
         </p>
         <p v-else class="my-2 text-sm text-gray-300">
           Cached prices exclude individual rolls. Use manual price check for
@@ -65,6 +66,20 @@
         </p>
         <p v-if="busy" role="status">Reading item…</p>
         <p v-if="error" role="alert" class="text-yellow-400">{{ error }}</p>
+        <label v-if="selecting" class="my-2 block text-sm text-gray-300">
+          Or copy with Ctrl+C in game, reopen Select items and paste here.
+          <input
+            type="text"
+            class="block w-full rounded bg-gray-800 p-2"
+            placeholder="Paste item with Ctrl+V"
+            :disabled="busy"
+            @paste.prevent="
+              pick($event.clipboardData?.getData('text/plain') ?? '')
+            "
+            @beforeinput.prevent
+            @drop.prevent
+          />
+        </label>
         <ol v-if="selecting" class="overflow-y-auto" style="max-height: 28vh">
           <li
             v-for="item in [...selected].reverse()"
