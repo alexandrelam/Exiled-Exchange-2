@@ -29,6 +29,7 @@
         right: 0;
       "
       >{{ logs }}</pre>
+    <BatchResults :active="batchVisible" />
     <loading-animation />
     <div
       v-if="showEditingNotification"
@@ -71,6 +72,7 @@ import { Host } from "@/web/background/IPC";
 import { Widget, WidgetManager } from "./interfaces";
 import { registry } from "./widget-registry.js";
 import { AppConfig, saveConfig, pushHostConfig } from "@/web/Config";
+import BatchResults from "./BatchResults.vue";
 import LoadingAnimation from "./LoadingAnimation.vue";
 // ---
 import { usePoeninja } from "@/web/background/Prices";
@@ -82,6 +84,7 @@ type WMID = Widget["wmId"];
 
 export default defineComponent({
   components: {
+    BatchResults,
     LoadingAnimation,
     DevWidget,
   },
@@ -391,6 +394,14 @@ export default defineComponent({
 
     return {
       t,
+      batchVisible: computed(
+        () =>
+          active.value &&
+          !hideUI.value &&
+          !widgets.value.some(
+            (w) => w.wmZorder === "exclusive" && w.wmWants === "show",
+          ),
+      ),
       poePanelWidth,
       overlayBackground,
       widgets: computed(() => AppConfig().widgets),

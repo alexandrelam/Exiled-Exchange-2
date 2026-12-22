@@ -7,6 +7,7 @@ import type { StashSearchWidget } from "./stash-search/widget";
 import type { ItemCheckWidget } from "./item-check/widget";
 import type { ItemSearchWidget } from "./item-search/widget";
 import { registry as widgetRegistry } from "./overlay/widget-registry.js";
+import { registerBatch } from "./batch";
 import { LibraryWidget } from "./library/widget";
 
 const _config = shallowRef<Config | null>(null);
@@ -129,6 +130,7 @@ export enum TipsFrequency {
 export interface Config {
   configVersion: number;
   leagueId?: string;
+  batchKey: string | null;
   overlayKey: string;
   overlayBackground: string;
   overlayBackgroundClose: boolean;
@@ -161,6 +163,7 @@ export interface Config {
 
 export const defaultConfig = (): Config => ({
   configVersion: 37,
+  batchKey: "Ctrl + S",
   overlayKey: "Shift + Space",
   overlayBackground: "rgba(129, 139, 149, 0.15)",
   overlayBackgroundClose: true,
@@ -241,6 +244,7 @@ function upgradeConfig(_config: Config): Config {
     widgets: Array<Record<string, any>>;
   };
 
+  if (config.batchKey === undefined) config.batchKey = "Ctrl + S";
   if (config.configVersion < 3) {
     config.widgets.push({
       ...defaultConfig().widgets.find((w) => w.wmType === "image-strip")!,
@@ -858,6 +862,7 @@ function getConfigForHost(): HostConfig {
     }
   }
 
+  registerBatch(actions, config.batchKey);
   return {
     shortcuts: actions,
     restoreClipboard: config.restoreClipboard,

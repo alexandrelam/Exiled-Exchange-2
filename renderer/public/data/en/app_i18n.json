@@ -410,6 +410,7 @@
   "price_check": {
     "name": "Price check",
     "hotkey": "Auto-hide Mode",
+    "batch": "Add to batch (cached prices only)",
     "hotkey_locked": "Open without auto-hide",
     "enable_browser": "Enable builtin browser",
     "use_pseudo": "Use pseudo mods (disable if you have issues with auth)",

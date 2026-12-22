@@ -150,6 +150,7 @@ export const usePoeninja = createGlobalState(() => {
   const isLoading = shallowRef(false);
   let PRICES_DB: PriceDatabase = [];
   let lastUpdateTime = 0;
+  let snapshotLeague: string | undefined;
   let downloadController: AbortController | undefined;
   let lastInterestTime = 0;
 
@@ -206,7 +207,9 @@ export const usePoeninja = createGlobalState(() => {
 
       const ninjaXchg = parseXchg(jsonBlob);
 
+      if (league.id !== leagues.selected.value?.id) return;
       PRICES_DB = splitJsonBlob(jsonBlob, ninjaSchema);
+      snapshotLeague = league.id;
 
       // TODO: update to search for requested currency instead of divine
       const divineRates = ninjaXchg.rates;
@@ -454,6 +457,19 @@ export const usePoeninja = createGlobalState(() => {
   return {
     xchgRate: readonly(xchgRate),
     xchgRateCurrency: readonly(selectedCoreCurrency),
+    lookupSnapshot(query: DbQuery) {
+      const league = leagues.selected.value;
+      if (!league || league.realm !== "pc-ggg" || league.id !== snapshotLeague)
+        return;
+      const match = findPriceByQuery(query);
+      if (match)
+        return {
+          primaryValue: match.primaryValue,
+          cx: match.cx,
+          cachedAt: lastUpdateTime,
+          league: league.id,
+        };
+    },
     findPriceByQuery,
     autoCurrency,
     queuePricesFetch,
