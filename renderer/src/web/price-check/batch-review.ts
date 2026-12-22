@@ -19,6 +19,24 @@ export function filtersForItem(
   return presets;
 }
 
+// Undefined means the app left the upper bound unset. An empty string
+// means the user explicitly cleared it, including via Clear stat maximums.
+export function fillBatchMaximums(
+  stats: Pick<StatFilter, "disabled" | "roll">[],
+) {
+  for (const { disabled, roll } of stats) {
+    if (
+      disabled ||
+      !roll ||
+      roll.max !== undefined ||
+      typeof roll.min !== "number"
+    )
+      continue;
+    const max = roll.default.max;
+    if (Number.isFinite(max) && max >= roll.min) roll.max = max;
+  }
+}
+
 export function clearMaximums(stats: Pick<StatFilter, "roll">[]) {
   for (const stat of stats) {
     if (stat.roll) stat.roll.max = "";

@@ -8,7 +8,8 @@
       <button type="button" class="btn mr-2" @click="clearMaximums(itemStats)">
         Clear stat maximums
       </button>
-      Keeps minimums. Search uses live listings for this item only.
+      Enabled stats use both bounds when available. Clear maximums to widen this
+      search.
     </div>
     <filters-block
       ref="filtersComponent"
@@ -81,6 +82,7 @@ import {
   ref,
   nextTick,
   computed,
+  watchEffect,
   ComponentPublicInstance,
 } from "vue";
 import { useI18n } from "vue-i18n";
@@ -91,7 +93,11 @@ import TradeLinks from "./trade/TradeLinks.vue";
 import { apiToSatisfySearch, getTradeEndpoint } from "./trade/common";
 import PriceTrend from "./trends/PriceTrend.vue";
 import FiltersBlock from "./filters/FiltersBlock.vue";
-import { clearMaximums, filtersForItem } from "./batch-review";
+import {
+  clearMaximums,
+  fillBatchMaximums,
+  filtersForItem,
+} from "./batch-review";
 import { createPresets } from "./filters/create-presets";
 import PricePrediction from "./price-prediction/PricePrediction.vue";
 import StackValue from "./stack-value/StackValue.vue";
@@ -277,6 +283,10 @@ export default defineComponent({
       },
       { deep: false },
     );
+
+    watchEffect(() => {
+      if (props.batchReview) fillBatchMaximums(itemStats.value);
+    });
 
     const noUniqueSelection = computed(() => {
       return !(

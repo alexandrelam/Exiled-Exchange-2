@@ -1,7 +1,7 @@
 import type { ParsedItem } from "@/parser";
 import { AppConfig } from "../Config";
 import type { PriceCheckWidget } from "../overlay/interfaces";
-import { filtersForItem } from "./batch-review";
+import { fillBatchMaximums, filtersForItem } from "./batch-review";
 import { createPresets } from "./filters/create-presets";
 import { apiToSatisfySearch, RATE_LIMIT_RULES } from "./trade/common";
 import { RateLimiter } from "./trade/RateLimiter";
@@ -80,6 +80,7 @@ export function liveRun(league: string, signal: AbortSignal) {
     );
     const preset = draft.presets.find((p) => p.id === draft.active)!;
     const { stats } = preset;
+    fillBatchMaximums(stats);
     const filters = {
       ...preset.filters,
       trade: { ...preset.filters.trade, league },

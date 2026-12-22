@@ -10,6 +10,7 @@ import { reactive, ref } from "vue";
 import { createTestCreateOptions } from "@specs/helper";
 import { createPresets } from "@/web/price-check/filters/create-presets";
 import {
+  fillBatchMaximums,
   clearMaximums,
   filtersForItem,
   editFilters,
@@ -138,6 +139,76 @@ it("opens only the requested item in manual review without sending a trade searc
   } finally {
     listener.abort();
   }
+});
+
+it("adds upper bounds only to active ranges and preserves user edits", () => {
+  const make = (
+    min: number,
+    max: number | "" | undefined,
+    disabled = false,
+  ) => ({
+    disabled,
+    roll: {
+      value: 100,
+      min,
+      max,
+      default: { min: 90, max: 110 },
+      dp: false,
+      isNegated: false,
+    },
+  });
+  const stats = [
+    make(90, undefined),
+    make(90, undefined, true),
+    make(90, 105),
+    make(90, ""),
+    make(120, undefined),
+  ];
+  fillBatchMaximums(stats);
+  expect(stats.map((s) => s.roll.max)).toEqual([
+    110,
+    undefined,
+    105,
+    "",
+    undefined,
+  ]);
+  expect(stats[1].disabled).toBe(true);
+  clearMaximums(stats);
+  fillBatchMaximums(stats);
+  expect(stats[0].roll).toMatchObject({ min: 90, max: "" });
+});
+
+it("passes both bounds into the batch trade request and honors clearing", async () => {
+  const batch = useBatch();
+  const item = parseClipboard(RareItem.rawText)._unsafeUnwrap();
+  const draft = filtersForItem(item, "Standard", () =>
+    createPresets(item, createTestCreateOptions()),
+  );
+  const stats = draft.presets.find((p) => p.id === draft.active)!.stats;
+  const source = stats.find((s) => s.roll)!;
+  stats.splice(0, stats.length, {
+    ...source,
+    disabled: false,
+    tradeId: ["item.armour"],
+    roll: {
+      ...source.roll!,
+      min: 90,
+      max: undefined,
+      default: { min: 90, max: 110 },
+    },
+  });
+  batch.selected.value = [item];
+  search
+    .mockResolvedValueOnce({ id: "a", result: [] })
+    .mockResolvedValueOnce({ id: "b", result: [] });
+  await batch.check();
+  const range = (i: number) =>
+    JSON.parse(JSON.stringify(search.mock.calls[i][0])).query.filters
+      .equipment_filters.filters.ar;
+  expect(range(0)).toEqual({ min: 90, max: 110 });
+  clearMaximums(stats);
+  await batch.check();
+  expect(range(1)).toEqual({ min: 90 });
 });
 
 it("retains minimums and keeps separate filter drafts for each item and league", () => {
