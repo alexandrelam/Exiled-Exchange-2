@@ -1,8 +1,9 @@
-import { shallowRef } from "vue";
+import { shallowRef, watch } from "vue";
 import { parseClipboard, type ParsedItem } from "@/parser";
 import { usePoeninja } from "../background/Prices";
 import { useLeagues } from "../background/Leagues";
 import { getDetailsId } from "../price-check/trends/getDetailsId";
+import { liveRun } from "../price-check/batch-live";
 import { collect, type Row } from "../batch";
 
 declare global {
@@ -21,14 +22,25 @@ export function useBatch() {
   const { lookupSnapshot } = usePoeninja();
   const { selectedId } = useLeagues();
 
+  const live = shallowRef(true);
+  const progress = shallowRef("");
+  let controller: AbortController | undefined;
+  function stop() {
+    controller?.abort();
+  }
+  watch(selectedId, () => {
+    stop();
+    rows.value = [];
+  });
   function clear() {
+    stop();
     selected.value = [];
     rows.value = [];
     error.value = "";
   }
 
   async function pick(pasted?: string) {
-    if (busy.value || !selecting.value) return;
+    if (busy.value || progress.value || !selecting.value) return;
     busy.value = true;
     error.value = "";
     try {
@@ -61,8 +73,9 @@ export function useBatch() {
     }
   }
 
-  function check() {
-    if (busy.value) return;
+  async function check() {
+    if (busy.value || controller) return;
+    const league = selectedId.value;
     selecting.value = false;
     expanded.value = true;
     error.value = "";
@@ -78,9 +91,49 @@ export function useBatch() {
         }),
       [],
     );
+    if (!live.value) return;
+    if (!league) {
+      error.value = "Select a league before checking live prices.";
+      return;
+    }
+    const missing = rows.value.filter((r) => !r.snapshotHit);
+    if (!missing.length) return;
+    controller = new AbortController();
+    const { signal } = controller;
+    const lookup = liveRun(league, signal);
+    try {
+      for (const [index, row] of missing.entries()) {
+        signal.throwIfAborted();
+        progress.value = "Live check " + (index + 1) + " of " + missing.length;
+        const estimate = await lookup(row.item);
+        signal.throwIfAborted();
+        rows.value = rows.value.map((r) =>
+          r.key === row.key ? { ...r, estimate } : r,
+        );
+      }
+    } catch (reason) {
+      if (signal.aborted) {
+        if (rows.value.length)
+          error.value =
+            "Live checks stopped. Remaining rows show snapshot results.";
+      } else {
+        const message = reason instanceof Error ? reason.message : "";
+        error.value =
+          "Live checks stopped. " +
+          (/rate limit|retry after|too many|429/i.test(message)
+            ? "Trade rate limit reached. Wait before checking again."
+            : "Trade lookup failed. Check filters or try again later.");
+      }
+    } finally {
+      controller = undefined;
+      progress.value = "";
+    }
   }
   return {
     rows,
+    progress,
+    live,
+    stop,
     selected,
     selecting,
     busy,

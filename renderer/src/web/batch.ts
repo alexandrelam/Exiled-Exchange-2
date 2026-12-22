@@ -51,6 +51,7 @@ export type Row = {
   name: string;
   stats: string[];
   estimate: string;
+  snapshotHit: boolean;
   copies: number;
 };
 
@@ -64,6 +65,7 @@ export function collect(
   const previous = rows.find((r) => r.key === key);
   const count = item.stackSize?.value ?? 1;
   const name = item.info.name + (count > 1 ? " × " + count : "");
+  let snapshotHit = false;
   let estimate = "Unpriced · No reliable cached match";
   const price =
     item.isUnidentified && item.rarity === "Unique" ? undefined : lookup(item);
@@ -74,6 +76,7 @@ export function collect(
     price.primaryValue > 0 &&
     price.cachedAt
   ) {
+    snapshotHit = true;
     const value = Number((price.primaryValue * count).toPrecision(4));
     const scope =
       item.rarity === "Rare" || item.rarity === "Magic"
@@ -95,6 +98,7 @@ export function collect(
     name: name + " · " + league,
     stats: highlights(item),
     estimate,
+    snapshotHit,
     copies: (previous?.copies ?? 0) + 1,
   };
   return [row, ...rows.filter((r) => r.key !== key)];

@@ -6,7 +6,7 @@ import { RareItem, NormalItem } from "../Parser/items";
 import { Host } from "@/web/background/IPC";
 import { useBatch } from "@/web/overlay/useBatch";
 import { parseClipboard } from "@/parser";
-import { reactive } from "vue";
+import { reactive, ref } from "vue";
 import { createTestCreateOptions } from "@specs/helper";
 import { createPresets } from "@/web/price-check/filters/create-presets";
 import {
@@ -17,16 +17,40 @@ import {
 import { highlights } from "@/web/batch";
 import { ItemCategory } from "@/parser";
 
+import { summarize } from "@/web/price-check/batch-live";
+const { search, fetchListings, bulk } = vi.hoisted(() => ({
+  search: vi.fn(),
+  fetchListings: vi.fn(),
+  bulk: vi.fn(),
+}));
+vi.mock(
+  "@/web/price-check/trade/pathofexile-trade",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/web/price-check/trade/pathofexile-trade")
+    >()),
+    requestTradeResultList: search,
+    requestResults: fetchListings,
+  }),
+);
+vi.mock("@/web/price-check/trade/pathofexile-bulk", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/web/price-check/trade/pathofexile-bulk")
+  >()),
+  execBulkSearch: bulk,
+}));
 vi.unmock("@/web/background/IPC");
 const lookupSnapshot = vi.hoisted(() => vi.fn());
 vi.mock("@/web/background/Prices", () => ({
   usePoeninja: () => ({ lookupSnapshot }),
 }));
 vi.mock("@/web/background/Leagues", () => ({
-  useLeagues: () => ({ selectedId: { value: "Standard" } }),
+  useLeagues: () => ({ selectedId: ref("Standard") }),
 }));
 
 beforeEach(async () => {
+  vi.clearAllMocks();
+  lookupSnapshot.mockReset();
   setupTests();
   await init("en");
 });
@@ -62,7 +86,8 @@ it("copies once per selection, toggles repeats and only prices on Check batch", 
       cachedAt: 1000,
       cx: false,
     });
-    batch.check();
+    batch.live.value = false;
+    await batch.check();
     expect(batch.selecting.value).toBe(false);
     expect(batch.rows.value[1].estimate).toContain("2 div · Base only");
     expect(batch.rows.value[1].stats.join()).toContain("Physical DPS");
@@ -131,6 +156,103 @@ it("retains minimums and keeps separate filter drafts for each item and league",
   expect(filtersForItem(reactive(item), "Standard", create)).toBe(draft);
   expect(filtersForItem({ ...item }, "Standard", create)).not.toBe(draft);
   expect(filtersForItem(item, "Other", create)).not.toBe(draft);
+});
+
+it("checks misses only and shares the same live search across identical filters", async () => {
+  const batch = useBatch();
+  const item = parseClipboard(RareItem.rawText)._unsafeUnwrap();
+  batch.selected.value = [
+    parseClipboard(NormalItem.rawText)._unsafeUnwrap(),
+    item,
+    { ...item, rawText: item.rawText + " note" },
+  ];
+  lookupSnapshot.mockReturnValueOnce({
+    league: "Standard",
+    primaryValue: 2,
+    cachedAt: 1000,
+    cx: false,
+  });
+  search.mockResolvedValueOnce({
+    id: "search",
+    result: Array.from({ length: 20 }, (_, i) => String(i)),
+  });
+  fetchListings.mockResolvedValueOnce([
+    { priceAmount: 3, priceCurrency: "exalted", accountName: "one" },
+  ]);
+  await batch.check();
+  expect(batch.error.value).toBe("");
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(fetchListings).toHaveBeenCalledTimes(1);
+  expect(fetchListings.mock.calls[0][1]).toHaveLength(10);
+  expect(batch.rows.value[2].snapshotHit).toBe(true);
+  expect(batch.rows.value[0].estimate).toContain("3 exalted");
+  expect(batch.rows.value[1].estimate).toContain("3 exalted");
+});
+
+it("stops a pending run before fetching listings", async () => {
+  const batch = useBatch();
+  batch.selected.value = [parseClipboard(RareItem.rawText)._unsafeUnwrap()];
+  search.mockResolvedValueOnce({ id: "search", result: ["one"] });
+  const run = batch.check();
+  batch.stop();
+  await run;
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(fetchListings).not.toHaveBeenCalled();
+  expect(batch.progress.value).toBe("");
+});
+
+it("halts on a rate limit without trying the next item", async () => {
+  const batch = useBatch();
+  batch.selected.value = [
+    parseClipboard(NormalItem.rawText)._unsafeUnwrap(),
+    parseClipboard(RareItem.rawText)._unsafeUnwrap(),
+  ];
+  search.mockRejectedValueOnce(new Error("429"));
+  await batch.check();
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(batch.error.value).toContain("rate limit");
+  expect(fetchListings).not.toHaveBeenCalled();
+});
+
+it("does not fetch listings when the search has no results", async () => {
+  const batch = useBatch();
+  batch.selected.value = [parseClipboard(RareItem.rawText)._unsafeUnwrap()];
+  search.mockResolvedValueOnce({ id: "empty", result: [] });
+  await batch.check();
+  expect(fetchListings).not.toHaveBeenCalled();
+  expect(batch.rows.value[0].estimate).toContain("No priced matches");
+});
+
+it("uses per-unit prices for bulk offers", async () => {
+  const batch = useBatch();
+  const item = parseClipboard(NormalItem.rawText)._unsafeUnwrap();
+  batch.selected.value = [
+    { ...item, info: { ...item.info, tradeTag: "test-tag" }, statsByType: [] },
+  ];
+  bulk.mockResolvedValueOnce([
+    {
+      haveTag: "exalted",
+      listed: [
+        { accountName: "one", itemAmount: 2, exchangeAmount: 5, stock: 10 },
+      ],
+    },
+  ]);
+  await batch.check();
+  expect(bulk).toHaveBeenCalledTimes(1);
+  expect(search).not.toHaveBeenCalled();
+  expect(batch.rows.value[0].estimate).toContain("2.5 exalted");
+});
+
+it("omits duplicate sellers and invalid prices", () => {
+  expect(
+    summarize(
+      [1, 2, 0, 4].map((amount, i) => ({
+        amount,
+        currency: "exalted",
+        seller: i < 2 ? "same" : String(i),
+      })),
+    ),
+  ).toBe("Live asks (each) · 1 exalted / 4 exalted");
 });
 
 it("shows only present armour defences and relevant rolls", () => {

@@ -23,7 +23,7 @@
     >
       <div class="flex items-center justify-between gap-2">
         <button
-          v-if="!selecting"
+          v-if="!selecting && !progress"
           type="button"
           class="rounded bg-blue-700 px-3 py-1"
           @click="
@@ -35,18 +35,22 @@
         </button>
         <strong aria-live="polite">{{ selected.length }} selected</strong>
         <button
-          v-if="selecting || selected.length"
+          v-if="!progress && (selecting || selected.length)"
           class="rounded bg-blue-700 px-2 py-1 disabled:opacity-50"
           :disabled="busy || !selected.length"
-          @click="check"
+          @click="check()"
         >
           Check batch
+        </button>
+        <button v-if="progress" type="button" class="btn" @click="stop">
+          Stop
         </button>
         <button
           v-if="selecting || expanded"
           aria-label="Close batch panel"
           :disabled="busy"
           @click="
+            stop();
             selecting = false;
             expanded = false;
           "
@@ -54,15 +58,21 @@
           Close
         </button>
       </div>
+      <label v-if="selected.length" class="mt-2 block text-sm"
+        ><input type="checkbox" v-model="live" :disabled="!!progress" /> Search
+        live for missing prices</label
+      >
       <template v-if="selecting || expanded">
+        <p v-if="progress" role="status">{{ progress }}</p>
         <p v-if="selecting" class="my-2 text-sm text-gray-300">
           Single-click an inventory item. Wait for the result before moving or
           clicking again. Click again to remove. Identical item text counts
           once.
         </p>
         <p v-else class="my-2 text-sm text-gray-300">
-          Cached estimates exclude rolls. Edit filters for a separate live
-          search on one item.
+          Cached prices exclude rolls. Live asks sample up to three sellers
+          using your filters. Edit filters and check again to update live
+          results.
         </p>
         <p v-if="busy" role="status">Reading item…</p>
         <p v-if="error" role="alert" class="text-yellow-400">{{ error }}</p>
@@ -123,7 +133,9 @@
             >
               <strong>{{ row.name }}</strong> · Edit filters
             </button>
-            <div class="text-yellow-400">{{ row.estimate }}</div>
+            <div :class="row.snapshotHit ? 'text-yellow-400' : 'text-blue-200'">
+              {{ row.estimate }}
+            </div>
             <div class="text-sm text-gray-300">{{ row.stats.join(" · ") }}</div>
           </li>
         </ol>
@@ -141,17 +153,33 @@
 </template>
 
 <script setup lang="ts">
-import { watch } from "vue";
+import { onUnmounted, watch } from "vue";
 import { editFilters } from "../price-check/batch-review";
 import { useBatch } from "./useBatch";
 const props = defineProps<{ active: boolean }>();
 const available = Boolean(window.copyBatchItem);
-const { rows, selected, selecting, busy, error, expanded, clear, pick, check } =
-  useBatch();
+const {
+  rows,
+  progress,
+  live,
+  stop,
+  selected,
+  selecting,
+  busy,
+  error,
+  expanded,
+  clear,
+  pick,
+  check,
+} = useBatch();
+onUnmounted(stop);
 watch(
   () => props.active,
   (active) => {
-    if (!active) selecting.value = false;
+    if (!active) {
+      stop();
+      selecting.value = false;
+    }
   },
 );
 </script>
